@@ -1,13 +1,20 @@
 {
-  "name": "جدول عادت‌سازی ۴۰۰ روزه",
+  "name": "چله",
   "short_name": "چله",
+  "description": "نرم‌افزار ثبت، پیگیری و محاسبه روزانه عادت‌ها بر مبنای چله",
   "lang": "fa",
   "dir": "rtl",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
-  "background_color": "#f5f7f6",
-  "theme_color": "#38b9bd",
+  "orientation": "portrait-primary",
+  "background_color": "#eaf8f7",
+  "theme_color": "#159e9b",
+  "categories": [
+    "health",
+    "lifestyle",
+    "productivity"
+  ],
   "icons": [
     {
       "src": "./icon-192.png",
