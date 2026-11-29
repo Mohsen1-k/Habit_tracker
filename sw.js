@@ -1,9 +1,11 @@
 'use strict';
-const CACHE_NAME = 'chille-v2.0.1';
+
+const CACHE_NAME = 'chelleh-v2.1.0';
 const APP_SHELL = [
   './',
   './index.html',
   './app.js',
+  './chelleh-upgrade.js',
   './style.css',
   './manifest.webmanifest',
   './icon-192.png',
@@ -18,7 +20,9 @@ self.addEventListener('install', event => {
 self.addEventListener('activate', event => {
   event.waitUntil((async () => {
     const keys = await caches.keys();
-    await Promise.all(keys.filter(key => (key.startsWith('hamrah-adat-') || key.startsWith('chille-') || key.startsWith('chelleh-')) && key !== CACHE_NAME).map(key => caches.delete(key)));
+    await Promise.all(keys
+      .filter(key => /^(hamrah-adat-|chille-|chilleh-|chelleh-)/.test(key) && key !== CACHE_NAME)
+      .map(key => caches.delete(key)));
     await self.clients.claim();
   })());
 });
@@ -26,6 +30,7 @@ self.addEventListener('activate', event => {
 self.addEventListener('fetch', event => {
   const request = event.request;
   if (request.method !== 'GET' || new URL(request.url).origin !== self.location.origin) return;
+
   if (request.mode === 'navigate') {
     event.respondWith((async () => {
       try {
@@ -39,6 +44,7 @@ self.addEventListener('fetch', event => {
     })());
     return;
   }
+
   event.respondWith((async () => {
     const cached = await caches.match(request);
     if (cached) return cached;
