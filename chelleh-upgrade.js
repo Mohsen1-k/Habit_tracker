@@ -183,16 +183,16 @@
       : 0;
   };
 
-  getStreak = function (habit) {
+  getStreak = function (habit, successfulOnly = false) {
     if (!habit) return 0;
     ensureHabitShape(habit);
-    const today = currentDayKey();
-    let cursor = habit.checkIns[today] ? today : addDays(today, -1);
+    habit.checkIns ||= {};
+    let cursor = currentDayKey();
+    if (!habit.checkIns[cursor]) cursor = addDays(cursor, -1);
     let streak = 0;
     for (let guard = 0; guard < 5000 && cursor; guard++) {
       const status = Number(habit.checkIns[cursor] || 0);
-      const meta = habit.checkInMeta[cursor];
-      if (!status || !meta || meta.onTime !== true) break;
+      if (!status || (successfulOnly && status === 4)) break;
       streak++;
       cursor = addDays(cursor, -1);
     }
@@ -378,13 +378,17 @@
     selectTitle.textContent = 'انتخاب عادت';
     selectLabel.append(selectTitle);
     if (select) selectLabel.append(select);
-    const streak = document.createElement('div');
-    streak.className = 'home-streak';
-    streak.innerHTML = '<strong id="loggingStreak">۰</strong><span>روز تداوم ثبت به‌موقع</span>';
-    quickbar.append(selectLabel, streak);
+    const loggingStreak = document.createElement('div');
+    loggingStreak.className = 'home-streak logging-streak';
+    loggingStreak.innerHTML = '<span class="home-streak-icon" aria-hidden="true">🔥</span><strong id="loggingStreak">۰</strong><small>روز تداوم ثبت</small>';
+    const successStreak = document.createElement('div');
+    successStreak.className = 'home-streak success-streak';
+    successStreak.innerHTML = '<span class="home-streak-icon" aria-hidden="true">🌿</span><strong id="successStreak">۰</strong><small>روز تداوم موفقیت</small>';
+    quickbar.append(selectLabel, loggingStreak, successStreak);
     if (failureButton) {
       failureButton.textContent = 'ثبت شکست';
       failureButton.title = 'اگر امروز هیچ لقمه‌ای انجام نشده، شکست را دستی ثبت کن.';
+      failureButton.classList.add('home-failure-button');
       quickbar.append(failureButton);
     }
     if (addButton) {
@@ -540,32 +544,43 @@
     host.append(add);
   }
 
+  function formatJalaliShortDate(key) {
+    const date = dateFromKey(key);
+    if (!date) return '—';
+    try {
+      return new Intl.DateTimeFormat('fa-IR-u-ca-persian-nu-arabext', {
+        day: 'numeric',
+        month: 'numeric'
+      }).format(date);
+    } catch (_) {
+      return jalaliFormat(key);
+    }
+  }
+
   function renderReviewGrid(habit, index) {
     const host = byId('habitGrid');
     host.innerHTML = '';
     const labels = { 0: '', 1: '✓', 2: '−', 3: '!' };
-    for (let period = 0; period < 4; period++) {
-      const start = selectedChilla * DAY_PER_CHILLA + period * DAY_PER_REVIEW;
-      const block = document.createElement('section');
-      block.className = 'review-block';
-      block.innerHTML = `<div class="review-block-title">بازه ${toFa(period + 1)} · روزهای ${toFa(period * 10 + 1)} تا ${toFa((period + 1) * 10)}</div>`;
-      const days = document.createElement('div');
-      days.className = 'review-days';
-      for (let offset = 0; offset < DAY_PER_REVIEW; offset++) {
-        const i = start + offset;
-        const status = Number(habit.cells[i] || 0);
-        const dayDate = habit.startDate ? addDays(habit.startDate, i) : null;
-        const button = document.createElement('button');
-        button.type = 'button';
-        button.className = `day-cell ${status === 1 ? 'small' : status === 2 ? 'special' : status === 3 ? 'urgent' : ''}${index === i ? ' today' : ''}`;
-        button.disabled = !dayDate || (index !== null && i > index);
-        button.setAttribute('aria-label', `روز ${i + 1}، ${status === 0 ? 'ثبت نشده' : status === 1 ? 'لقمه کوچک' : status === 2 ? 'لقمه ویژه' : status === 3 ? 'لقمه اضطراری' : 'شکست'}`);
-        button.innerHTML = `<strong>${toFa(i + 1)}</strong><small>${dayDate ? shortDate(dayDate) : '—'}</small>${labels[status] ? `<span>${labels[status]}</span>` : status === 4 ? '<span>×</span>' : ''}`;
-        button.addEventListener('click', () => openStatusModal(i));
-        days.append(button);
+
+    for (let offset = 0; offset < DAY_PER_CHILLA; offset++) {
+      if (offset > 0 && offset % DAY_PER_REVIEW === 0) {
+        const separator = document.createElement('div');
+        separator.className = 'review-separator';
+        separator.setAttribute('aria-hidden', 'true');
+        host.append(separator);
       }
-      block.append(days);
-      host.append(block);
+
+      const i = selectedChilla * DAY_PER_CHILLA + offset;
+      const status = Number(habit.cells[i] || 0);
+      const dayDate = habit.startDate ? addDays(habit.startDate, i) : null;
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = `day-cell ${status === 1 ? 'small' : status === 2 ? 'special' : status === 3 ? 'urgent' : ''}${index === i ? ' today' : ''}`;
+      button.disabled = !dayDate || (index !== null && i > index);
+      button.setAttribute('aria-label', `روز ${toFa(i + 1)}، ${dayDate ? formatJalaliShortDate(dayDate) : 'تاریخ نامشخص'}، ${status === 0 ? 'ثبت نشده' : status === 1 ? 'لقمه کوچک' : status === 2 ? 'لقمه ویژه' : status === 3 ? 'لقمه اضطراری' : 'شکست'}`);
+      button.innerHTML = `<strong>${toFa(i + 1)}</strong><small>${dayDate ? formatJalaliShortDate(dayDate) : '—'}</small>${labels[status] ? `<span>${labels[status]}</span>` : status === 4 ? '<span>×</span>' : ''}`;
+      button.addEventListener('click', () => openStatusModal(i));
+      host.append(button);
     }
   }
 
@@ -614,8 +629,10 @@
       prompt.hidden = !todayAvailable || todayRecorded || dismissed;
     }
 
-    const streak = byId('loggingStreak');
-    if (streak) streak.textContent = toFa(getStreak(habit));
+    const loggingStreak = byId('loggingStreak');
+    const successStreak = byId('successStreak');
+    if (loggingStreak) loggingStreak.textContent = toFa(getStreak(habit, false));
+    if (successStreak) successStreak.textContent = toFa(getStreak(habit, true));
     const failureButton = byId('recordFailureButton');
     if (failureButton) failureButton.disabled = !todayAvailable || todayRecorded;
 
@@ -1053,13 +1070,15 @@
       #view-home .page-heading{margin-bottom:12px}
       #view-home .page-heading h1{font-size:24px}
       #view-home .page-heading .date-pill{margin-inline-start:auto}
-      .home-quickbar{display:grid;grid-template-columns:minmax(0,1fr) auto auto auto;align-items:center;gap:14px;margin-bottom:12px}
+      .home-quickbar{display:grid;grid-template-columns:minmax(0,1fr) minmax(132px,auto) minmax(132px,auto) auto auto;align-items:center;gap:12px;margin-bottom:12px}
       .home-habit-picker{min-width:0}
       .home-habit-picker select{width:100%;border:1px solid #dfe9e5;background:#fbfdfc;border-radius:12px;padding:11px 12px;color:var(--ink);font-size:14px;min-height:44px}
-      .home-streak{display:flex;align-items:center;gap:8px;background:#e9f7f0;border:1px solid #d6eee1;border-radius:14px;padding:9px 13px;white-space:nowrap}
-      .home-streak strong{font-size:22px;color:#168e63}
-      .home-streak span{font-size:11px;color:#477064}
-      .home-add-habit{min-height:44px;justify-self:stretch}
+      .home-streak{display:grid;grid-template-columns:auto 1fr;grid-template-rows:auto auto;align-items:center;column-gap:8px;row-gap:2px;min-width:132px;background:#e9f7f0;border:1px solid #d6eee1;border-radius:14px;padding:9px 12px;white-space:nowrap}
+      .home-streak-icon{grid-row:1 / span 2;font-size:23px;line-height:1}
+      .home-streak strong{font-size:22px;line-height:1.1;color:#168e63;font-variant-numeric:tabular-nums}
+      .home-streak small{font-size:10.5px;line-height:1.35;color:#477064}
+      .success-streak{background:#f0f8f3;border-color:#dcece2}
+      .home-add-habit,.home-failure-button{min-height:44px;justify-self:stretch}
       .home-checkin-prompt{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 15px;margin:0 0 13px;border:1px solid #e8d9a8;background:#fff9e9;border-radius:16px}
       .home-checkin-prompt[hidden]{display:none}
       .home-checkin-copy{display:grid;gap:3px}
@@ -1067,16 +1086,16 @@
       .home-checkin-copy span{font-size:11px;color:#87754a}
       .home-checkin-actions{display:flex;align-items:center;gap:7px}
       .home-checkin-dismiss{width:34px;height:34px;min-height:34px;font-size:20px}
-      .habit-settings summary{cursor:pointer;font-size:13px;font-weight:800;color:var(--teal-dark);list-style:none}
+      .habit-settings summary{display:flex;align-items:center;gap:12px;cursor:pointer;font-size:13px;font-weight:800;color:var(--teal-dark);list-style:none}
       .habit-settings summary::-webkit-details-marker{display:none}
+      .habit-settings summary::after{content:'⌄';display:inline-grid;place-items:center;margin-inline-start:auto;width:24px;height:24px;border-radius:8px;background:#e7f5f1;color:var(--teal-dark);font-size:20px;font-weight:900;line-height:1;transition:transform .18s ease}
       .habit-settings[open] summary{margin-bottom:15px}
-      .habit-grid{display:grid;grid-template-columns:1fr;gap:9px}
-      .review-block{border:1px solid #e3ece8;border-radius:15px;padding:9px;background:#fbfdfc}
-      .review-block-title{font-size:10px;font-weight:800;color:#668078;margin:0 0 8px}
-      .review-days{display:grid;grid-template-columns:repeat(10,minmax(0,1fr));gap:6px}
+      .habit-settings[open] summary::after{transform:rotate(180deg)}
+      .habit-grid{display:grid;grid-template-columns:repeat(10,minmax(0,1fr));gap:6px;align-items:stretch}
+      .review-separator{grid-column:1/-1;height:1px;background:rgba(120,145,136,.24);margin:2px 0;pointer-events:none}
       .day-cell{min-height:65px;aspect-ratio:auto}
       .day-cell strong{font-size:15px}
-      .day-cell small{font-size:10px}
+      .day-cell small{font-size:12.5px;line-height:1.2}
       .chilla-tabs{align-items:center}
       .add-chilla-tab{background:#eff8f4;color:#137b5b;border-color:#b8dfcf;font-weight:900}
       .score-field[hidden]{display:none}
@@ -1098,17 +1117,19 @@
       .celebration{pointer-events:auto}
       .celebration.show{cursor:pointer}
       @media(max-width:720px){
-        .home-quickbar{grid-template-columns:minmax(0,1fr) auto;gap:8px;padding:13px}
+        .home-quickbar{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;padding:13px}
         .home-habit-picker{grid-column:1/-1}
-        .home-streak{grid-column:1;justify-content:center}
-        .home-add-habit{grid-column:1/-1;grid-row:auto}
-        .review-days{grid-template-columns:repeat(5,minmax(0,1fr));gap:7px}
+        .home-streak{min-width:0;justify-content:center;padding:9px 8px}
+        .home-streak-icon{font-size:20px}
+        .home-streak small{font-size:10px}
+        .home-failure-button,.home-add-habit{grid-column:auto;grid-row:auto;width:100%}
+        .habit-grid{grid-template-columns:repeat(5,minmax(0,1fr));gap:7px}
         .day-cell{min-height:68px}
         .minute-wheel{max-width:100%;width:100%}
       }
       @media(max-width:390px){
-        .home-streak span{font-size:10px}
-        .home-quickbar{grid-template-columns:minmax(0,1fr) auto}
+        .home-streak small{font-size:9.5px}
+        .home-quickbar{grid-template-columns:repeat(2,minmax(0,1fr))}
       }
     `;
     document.head.append(style);
