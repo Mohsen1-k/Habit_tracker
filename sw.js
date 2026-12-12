@@ -1,20 +1,56 @@
 'use strict';
 
-const CACHE_NAME = 'chelleh-v2.1.1';
+const CACHE_NAME = 'chelleh-v2.1.2';
 const APP_SHELL = [
   './',
   './index.html',
   './app.js',
   './chelleh-upgrade.js',
+  './chelleh-ui-v2.js',
   './style.css',
   './manifest.webmanifest',
   './icon-192.png',
   './icon-512.png'
 ];
 
+async function injectUiUpdate(response) {
+  if (!response || !response.ok) return response;
+  const html = await response.clone().text();
+  if (html.includes('chelleh-ui-v2.js')) return response;
+
+  const upgradeTag = '<script src="./chelleh-upgrade.js" defer></script>';
+  const uiTag = '<script src="./chelleh-ui-v2.js" defer></script>';
+  let updated = html;
+
+  if (updated.includes(upgradeTag)) {
+    updated = updated.replace(upgradeTag, `${upgradeTag}\n  ${uiTag}`);
+  } else if (updated.includes('</body>')) {
+    updated = updated.replace('</body>', `  ${uiTag}\n</body>`);
+  } else {
+    return response;
+  }
+
+  const headers = new Headers(response.headers);
+  headers.delete('content-length');
+  headers.delete('content-encoding');
+  headers.delete('etag');
+  return new Response(updated, {
+    status: response.status,
+    statusText: response.statusText,
+    headers
+  });
+}
+
 self.addEventListener('install', event => {
-  event.waitUntil(caches.open(CACHE_NAME).then(cache => cache.addAll(APP_SHELL)));
-  self.skipWaiting();
+  event.waitUntil((async () => {
+    const cache = await caches.open(CACHE_NAME);
+    await cache.addAll(APP_SHELL.filter(path => path !== './' && path !== './index.html'));
+    const response = await fetch('./index.html', { cache: 'reload' });
+    const updated = await injectUiUpdate(response);
+    await cache.put('./index.html', updated.clone());
+    await cache.put('./', updated.clone());
+    await self.skipWaiting();
+  })());
 });
 
 self.addEventListener('activate', event => {
@@ -35,11 +71,13 @@ self.addEventListener('fetch', event => {
     event.respondWith((async () => {
       try {
         const response = await fetch(request);
+        const updated = await injectUiUpdate(response);
         const cache = await caches.open(CACHE_NAME);
-        cache.put('./index.html', response.clone());
-        return response;
+        await cache.put('./index.html', updated.clone());
+        await cache.put('./', updated.clone());
+        return updated;
       } catch (_) {
-        return (await caches.match('./index.html')) || Response.error();
+        return (await caches.match('./index.html')) || (await caches.match('./')) || Response.error();
       }
     })());
     return;
