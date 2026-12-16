@@ -1,6 +1,6 @@
 'use strict';
 
-const CACHE_NAME = 'chelleh-v2.1.2';
+const CACHE_NAME = 'chelleh-v2.1.4';
 const APP_SHELL = [
   './',
   './index.html',

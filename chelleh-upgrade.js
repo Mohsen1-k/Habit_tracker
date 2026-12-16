@@ -205,7 +205,7 @@
     const start = chilla * DAY_PER_CHILLA + (full ? 0 : Number(period) * DAY_PER_REVIEW);
     const end = full ? start + DAY_PER_CHILLA : start + DAY_PER_REVIEW;
     const index = currentIndex(habit);
-    const daysCalculated = index === null ? 0 : Math.max(0, Math.min(end - start, index - start + 1));
+    const daysCalculated = index === null ? 0 : Math.max(0, Math.min(end - start, index - start + (full ? 0 : 1)));
     const counts = countStatuses(habit.cells, start, end);
     const early = countStatuses(habit.cells, chilla * DAY_PER_CHILLA, chilla * DAY_PER_CHILLA + DAY_PER_REVIEW);
     const failureCount = (habit.attempts || []).filter(attempt => {
@@ -229,24 +229,52 @@
     };
   };
 
-  analysisDue = function (habit) {
-    if (!habit) return null;
+  function getLatestDueAnalyses(habit) {
+    if (!habit) return [];
     ensureHabitShape(habit);
     const index = currentIndex(habit);
-    if (index === null || index < 0) return null;
+    if (index === null || index < 0) return [];
+
+    let latestTenDay = null;
+    let latestFull = null;
+
     for (let chilla = 0; chilla < chillaCount(habit); chilla++) {
       for (let period = 0; period < 4; period++) {
-        const endIndex = chilla * DAY_PER_CHILLA + (period + 1) * DAY_PER_REVIEW - 1;
-        if (index >= endIndex && !getAnalysisFor(habit, chilla, period)?.completedAt) {
-          return { chilla, period, full: false };
+        const endExclusive = chilla * DAY_PER_CHILLA + (period + 1) * DAY_PER_REVIEW;
+        if (index >= endExclusive - 1) {
+          latestTenDay = {
+            chilla,
+            period,
+            full: false,
+            dueIndex: endExclusive,
+            completedAt: getAnalysisFor(habit, chilla, period)?.completedAt || null
+          };
         }
       }
-      const chillaEndIndex = (chilla + 1) * DAY_PER_CHILLA - 1;
-      if (index >= chillaEndIndex && !getAnalysisFor(habit, chilla, 'full')?.completedAt) {
-        return { chilla, period: 'full', full: true };
+
+      const fullEndExclusive = (chilla + 1) * DAY_PER_CHILLA;
+      if (index >= fullEndExclusive) {
+        latestFull = {
+          chilla,
+          period: 'full',
+          full: true,
+          dueIndex: fullEndExclusive,
+          completedAt: getAnalysisFor(habit, chilla, 'full')?.completedAt || null
+        };
       }
     }
-    return null;
+
+    return [latestTenDay, latestFull]
+      .filter(item => item && !item.completedAt)
+      .sort((a, b) => a.dueIndex - b.dueIndex || Number(a.full) - Number(b.full))
+      .map(({ completedAt, ...item }) => item);
+  }
+
+  window.chellehAnalysisDueItems = getLatestDueAnalyses;
+
+  analysisDue = function (habit) {
+    const items = getLatestDueAnalyses(habit);
+    return items.length ? items[items.length - 1] : null;
   };
 
   showToast = function (message, type = 'normal') {
@@ -427,6 +455,26 @@
     const tableNote = document.querySelector('#view-analysis .table-note');
     if (tableNote) tableNote.textContent = 'سقف هر چله: ۷ لقمه ویژه و ۱ لقمه اضطراری. زودهنگام یعنی مصرف در ۱۰ روز اول بیشتر از یک‌چهارم سقفِ گرد‌شده باشد (ویژه: بیش از ۲، اضطراری: بیش از ۰).';
 
+    const tableCard = document.querySelector('#view-analysis .table-card');
+    if (tableCard && !byId('analysisChillaScoreSummary')) {
+      const summary = document.createElement('div');
+      summary.id = 'analysisChillaScoreSummary';
+      summary.className = 'chilla-score-summary';
+      summary.hidden = true;
+      tableCard.append(summary);
+    }
+
+    const writingCard = byId('writingAnalysisTitle')?.closest('.card');
+    const timerPanel = byId('timerDisplay')?.closest('.timer-panel');
+    if (writingCard && timerPanel && !byId('analysisChillaScoreField')) {
+      const scoreField = document.createElement('label');
+      scoreField.id = 'analysisChillaScoreField';
+      scoreField.className = 'field analysis-chilla-score-field';
+      scoreField.hidden = true;
+      scoreField.innerHTML = '<span>امتیاز این چله از ۱۰۰</span><input id="analysisChillaScoreInput" type="number" inputmode="numeric" min="0" max="100" step="1" placeholder="ثبت امتیاز چله">';
+      timerPanel.insertAdjacentElement('beforebegin', scoreField);
+    }
+
     const fullOption = byId('analysisPeriodSelect')?.querySelector('option[value="full"]');
     if (fullOption) fullOption.textContent = 'تحلیل جامع چله (۴۰ روز)';
 
@@ -603,9 +651,9 @@
     const completed = index !== null && index >= chillaEnd;
     const score = byId('chillaScoreInput');
     const scoreField = score.closest('.score-field');
-    scoreField.hidden = !completed;
+    scoreField.hidden = true;
     score.value = habit.scores[selectedChilla] ?? '';
-    score.disabled = !completed;
+    score.disabled = true;
   }
 
   renderChillaTabs = renderChillaTabsDynamic;
@@ -636,19 +684,28 @@
     const failureButton = byId('recordFailureButton');
     if (failureButton) failureButton.disabled = !todayAvailable || todayRecorded;
 
-    const due = analysisDue(habit);
+    const dueItems = getLatestDueAnalyses(habit);
     const reminder = byId('analysisReminder');
-    if (due) {
-      reminder.hidden = false;
-      reminder.dataset.chilla = String(due.chilla);
-      reminder.dataset.period = String(due.period);
-      byId('analysisReminderTitle').textContent = due.full
-        ? `چله ${toFa(due.chilla + 1)} تکمیل شد؛ تحلیل جامع آماده است.`
-        : `تحلیل ۱۰ روزه ${toFa(due.period + 1)} چله ${toFa(due.chilla + 1)} آماده است.`;
-      byId('analysisReminderText').textContent = 'تحلیل این عادت را بررسی و پس از تکمیل، ثبت کن.';
-    } else {
-      reminder.hidden = true;
-    }
+    reminder.hidden = dueItems.length === 0;
+    reminder.classList.add('analysis-reminders');
+    reminder.innerHTML = dueItems.map(item => {
+      const description = item.full
+        ? `تحلیل جامع چله ${toFa(item.chilla + 1)} رو انجام بده و ثبت کن.`
+        : `تحلیل ۱۰ روزه ${['اول', 'دوم', 'سوم', 'چهارم'][item.period]} چله ${toFa(item.chilla + 1)} رو انجام بده و ثبت کن.`;
+      const title = item.full ? 'تحلیل جامع ۴۰ روزه' : 'تحلیل ۱۰ روزه';
+      return `
+        <div class="analysis-reminder-item" data-chilla="${item.chilla}" data-period="${item.period}">
+          <div class="due-icon">✦</div>
+          <div class="due-copy">
+            <b>وقت تحلیل رسیده · ${title}</b>
+            <p>${description}</p>
+          </div>
+          <button class="button primary small-button" type="button"
+            data-action="open-analysis"
+            data-chilla="${item.chilla}"
+            data-period="${item.period}">شروع تحلیل</button>
+        </div>`;
+    }).join('');
   }
 
   renderEmptyStates = function () {
@@ -846,12 +903,40 @@
     if (due) periodSelect.value = previousPeriod;
     const fullOption = periodSelect.querySelector('option[value="full"]');
     if (fullOption) {
-      const chillaComplete = currentIndex(habit) !== null && currentIndex(habit) >= (chilla + 1) * DAY_PER_CHILLA - 1;
+      const chillaComplete = currentIndex(habit) !== null && currentIndex(habit) >= (chilla + 1) * DAY_PER_CHILLA;
       fullOption.disabled = !chillaComplete;
       if (!chillaComplete && periodSelect.value === 'full') periodSelect.value = '0';
     }
     renderAnalysisDetails();
   };
+
+  function renderChillaScoreUI(habit, chilla, full) {
+    const field = byId('analysisChillaScoreField');
+    const input = byId('analysisChillaScoreInput');
+    const summary = byId('analysisChillaScoreSummary');
+    if (!habit) {
+      if (field) field.hidden = true;
+      if (summary) summary.hidden = true;
+      return;
+    }
+
+    const value = String(habit.scores?.[chilla] ?? '');
+    const index = currentIndex(habit);
+    const chillaFinished = index !== null && index >= (chilla + 1) * DAY_PER_CHILLA;
+
+    if (field) field.hidden = !full;
+    if (input) {
+      input.value = value;
+      input.disabled = !full || !chillaFinished;
+    }
+    if (summary) {
+      const hasScore = value.trim() !== '' && Number.isFinite(Number(value));
+      summary.hidden = !full || !hasScore;
+      summary.textContent = hasScore
+        ? `امتیاز ثبت‌شده چله ${toFa(chilla + 1)}: ${toFa(Number(value))} از ۱۰۰`
+        : '';
+    }
+  }
 
   renderAnalysisDetails = function () {
     const { habit, chilla, period } = selectedParams();
@@ -860,15 +945,16 @@
     const full = period === 'full';
     const metrics = analysisMetrics(habit, chilla, period);
     const saved = getAnalysisFor(habit, chilla, period) || analysisRecord();
-    const requiredDays = full ? DAY_PER_CHILLA : DAY_PER_REVIEW;
-    const due = metrics.daysCalculated >= requiredDays;
+    const due = metrics.daysCalculated >= metrics.end - metrics.start;
+    const editable = due || !!saved.completedAt;
+    renderChillaScoreUI(habit, chilla, full);
     byId('writingAnalysisTitle').textContent = full
       ? `تحلیل جامع چله ${toFa(chilla + 1)}`
       : `تحلیل ۱۰ روزه · روزهای ${toFa(metrics.start + 1)} تا ${toFa(metrics.end)}`;
     byId('analysisRangeText').textContent = full
       ? `۴۰ روز چله ${toFa(chilla + 1)}`
       : `روز ${toFa(metrics.start + 1)} تا ${toFa(metrics.end)} · چله ${toFa(chilla + 1)}`;
-    byId('analysisStatus').textContent = saved.completedAt ? '✓ تحلیل تکمیل شده' : due ? 'وقت تحلیل رسیده' : 'این بازه هنوز کامل نشده';
+    byId('analysisStatus').textContent = saved.completedAt ? '✓ تحلیل تکمیل شده' : due ? 'وقت تحلیل رسیده' : 'هنوز موعد تحلیل نرسیده';
     byId('analysisStatus').className = `status-badge ${saved.completedAt ? 'done' : due ? 'due' : ''}`;
 
     const labels = document.querySelectorAll('#view-analysis .analysis-prompts .field > span');
@@ -896,7 +982,22 @@
       ? `تکمیل‌شده در ${dateKey(new Date(saved.completedAt))}`
       : saved.timerSeconds
         ? `زمان تمرکز ثبت‌شده: ${toFa(Math.floor(saved.timerSeconds / 60))} دقیقه`
-        : 'پاسخ‌ها اختیاری‌اند؛ هنگام نوشتن خودکار ذخیره می‌شوند.';
+        : due ? 'پاسخ‌ها اختیاری‌اند؛ هنگام نوشتن خودکار ذخیره می‌شوند.' : 'پس از پایان کامل این بازه، تحلیل فعال می‌شود.';
+
+    ['analysisPerformance', 'analysisSuccess', 'analysisObstacles', 'analysisNextStep', 'analysisFreeNote'].forEach(id => {
+      const field = byId(id);
+      if (field) field.disabled = !editable;
+    });
+    const timerStart = byId('timerStartButton');
+    const timerReset = byId('timerResetButton');
+    const timerRunning = !!state.timerSession?.running;
+    if (timerStart) timerStart.disabled = !editable && !timerRunning;
+    if (timerReset) timerReset.disabled = !editable && !timerRunning;
+    const timerMinutes = byId('timerMinutesInput');
+    if (timerMinutes) timerMinutes.disabled = !editable || timerRunning;
+    byId('timerWheel')?.querySelectorAll('.minute-option').forEach(option => {
+      option.disabled = !editable || timerRunning;
+    });
 
     const tbody = byId('analysisTableBody');
     tbody.innerHTML = '';
@@ -919,13 +1020,13 @@
     if (!habit) return;
     const full = period === 'full';
     const metrics = analysisMetrics(habit, chilla, period);
-    const due = metrics.daysCalculated >= (full ? DAY_PER_CHILLA : DAY_PER_REVIEW);
-    if (complete && !due) {
-      showToast('پس از پایان این بازه می‌توانی تحلیل را تکمیل کنی.');
-      return;
-    }
+    const due = metrics.daysCalculated >= metrics.end - metrics.start;
     const bucket = habit.analyses[chilla] || (habit.analyses[chilla] = emptyAnalysis());
     const target = full ? bucket.full : bucket.periods[Number(period)];
+    if (!due && !target.completedAt) {
+      if (complete) showToast('پس از پایان کامل این بازه می‌توانی تحلیل را تکمیل کنی.');
+      return;
+    }
     target.performance = byId('analysisPerformance').value.trim();
     target.success = byId('analysisSuccess').value.trim();
     target.obstacles = byId('analysisObstacles').value.trim();
@@ -1030,9 +1131,23 @@
   renderTimer = function () {
     original.renderTimer();
     syncWheel(state.settings.timerMinutes);
+    const params = selectedParams();
+    const metrics = params.habit ? analysisMetrics(params.habit, params.chilla, params.period) : null;
+    const saved = params.habit ? (getAnalysisFor(params.habit, params.chilla, params.period) || analysisRecord()) : null;
+    const analysisReady = !!params.habit && !!metrics &&
+      (metrics.daysCalculated >= metrics.end - metrics.start || !!saved?.completedAt);
+    const running = !!state.timerSession?.running;
     const wheel = byId('timerWheel');
-    if (wheel) wheel.querySelectorAll('.minute-option').forEach(option => { option.disabled = !!state.timerSession?.running; });
-    if (state.timerSession && !state.timerSession.running && timerRemainingMs() <= 0) byId('timerStartButton').textContent = 'شروع دوباره';
+    if (wheel) wheel.querySelectorAll('.minute-option').forEach(option => {
+      option.disabled = !analysisReady || running;
+    });
+    const startButton = byId('timerStartButton');
+    const resetButton = byId('timerResetButton');
+    const minutesInput = byId('timerMinutesInput');
+    if (startButton) startButton.disabled = !analysisReady && !running;
+    if (resetButton) resetButton.disabled = !analysisReady && !running;
+    if (minutesInput) minutesInput.disabled = !analysisReady || running;
+    if (state.timerSession && !state.timerSession.running && timerRemainingMs() <= 0) startButton.textContent = 'شروع دوباره';
   };
 
   finishTimer = function () {
@@ -1109,6 +1224,10 @@
       .timer-controls{display:flex;flex-direction:column;align-items:center}
       .timer-range{width:100%}
       .analysis-free-note{margin-top:13px}
+      .analysis-chilla-score-field{margin:12px 0 16px;padding:12px;border:1px solid #dcece6;border-radius:13px;background:#f8fcfa}
+      .analysis-chilla-score-field[hidden],.chilla-score-summary[hidden]{display:none!important}
+      .analysis-chilla-score-field input{max-width:180px}
+      .chilla-score-summary{margin-top:12px;padding:11px 14px;border-top:1px solid #dcece6;color:#176c57;font-weight:800;font-size:14px}
       .analysis-table{font-size:13px}
       .analysis-table th,.analysis-table td{padding:13px 11px}
       .table-note{font-size:11px}
@@ -1238,15 +1357,18 @@
   }
 
   function openAnalysisFromReminder() {
-    const button = document.querySelector('#analysisReminder [data-action="open-analysis"]');
-    if (!button || button.dataset.chellehBound) return;
-    button.dataset.chellehBound = '1';
-    button.addEventListener('click', event => {
+    const reminder = byId('analysisReminder');
+    if (!reminder || reminder.dataset.chellehBound) return;
+    reminder.dataset.chellehBound = '1';
+    reminder.addEventListener('click', event => {
+      const button = event.target.closest('button[data-action="open-analysis"]');
+      if (!button) return;
+      event.preventDefault();
       event.stopImmediatePropagation();
-      const reminder = byId('analysisReminder');
-      if (reminder.dataset.chilla) byId('analysisChillaSelect').value = reminder.dataset.chilla;
-      if (reminder.dataset.period) byId('analysisPeriodSelect').value = reminder.dataset.period;
       setView('analysis');
+      byId('analysisChillaSelect').value = button.dataset.chilla;
+      byId('analysisPeriodSelect').value = button.dataset.period;
+      renderAnalysisDetails();
     }, true);
   }
 
@@ -1260,6 +1382,26 @@
         saveAnalysis(false);
       }, true);
     });
+    const scoreInput = byId('analysisChillaScoreInput');
+    if (scoreInput && !scoreInput.dataset.chellehBound) {
+      scoreInput.dataset.chellehBound = '1';
+      scoreInput.addEventListener('input', event => {
+        event.stopImmediatePropagation();
+        const { habit, chilla, period } = selectedParams();
+        if (!habit || period !== 'full') return;
+        const index = currentIndex(habit);
+        if (index === null || index < (chilla + 1) * DAY_PER_CHILLA) return;
+        const raw = event.target.value.trim();
+        const value = raw === ''
+          ? ''
+          : String(Math.max(0, Math.min(100, Math.round(Number(raw) || 0))));
+        event.target.value = value;
+        habit.scores[chilla] = value;
+        saveState();
+        renderChillaScoreUI(habit, chilla, true);
+      }, true);
+    }
+
     const button = byId('saveAnalysisButton');
     if (button && !button.dataset.chellehBound) {
       button.dataset.chellehBound = '1';
