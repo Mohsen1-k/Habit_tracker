@@ -18,6 +18,7 @@
   let uiReady = false;
   let reminderTimer = null;
   let lastNativeSignature = '';
+  let lastUiWorkDay = '';
 
   function readObject(key) {
     try {
@@ -110,6 +111,16 @@
       .habit-option-dot.day{background:#3288d6}
       .habit-option-dot.analysis{background:#a87834}
       .habit-option-dot[hidden]{display:none}
+      #analysisReminder.due-card.analysis-reminders{display:grid;grid-template-columns:1fr;gap:0;animation:none}
+      .analysis-reminder-item{display:flex;align-items:center;gap:13px;min-width:0}
+      .analysis-reminder-item+.analysis-reminder-item{border-top:1px solid #efdfb8;margin-top:12px;padding-top:12px}
+      .analysis-reminder-item .due-copy{min-width:0}
+      .analysis-reminder-item .button{flex:0 0 auto}
+      @media(max-width:520px){
+        .analysis-reminder-item{flex-wrap:wrap}
+        .analysis-reminder-item .due-copy{flex:1;min-width:calc(100% - 60px)}
+        .analysis-reminder-item .button{margin-inline-start:auto}
+      }
       .habit-chooser-empty{font-size:12px;color:var(--muted);padding:10px 2px}
       .habit-settings summary{display:flex!important;flex-direction:row!important;align-items:center!important;justify-content:flex-start!important;gap:9px!important;direction:rtl!important}
       .habit-settings summary::before{content:'⌄';order:-1;display:inline-grid;place-items:center;flex:0 0 25px;width:25px;height:25px;border-radius:8px;background:#e7f5f1;color:var(--teal-dark);font-size:20px;font-weight:900;line-height:1;transition:transform .18s ease}
@@ -163,7 +174,7 @@
         <div class="habit-chooser-heading">
           <h2>عادت‌ها</h2>
           <div class="habit-chooser-legend">
-            <span><i class="habit-option-dot day"></i> روزشمار فعال</span>
+            <span><i class="habit-option-dot day"></i> منتظر ثبت</span>
             <span><i class="habit-option-dot analysis"></i> وقت تحلیل</span>
           </div>
         </div>
@@ -188,7 +199,11 @@
     habits.forEach(habit => {
       const index = currentIndex(habit);
       const dayActive = index !== null && index >= 0 && index < (habit.cells || []).length;
-      const due = !!analysisDue(habit);
+      const todayPending = dayActive && Number(habit.cells[index] || 0) === 0;
+      const dueItems = typeof window.chellehAnalysisDueItems === 'function'
+        ? window.chellehAnalysisDueItems(habit)
+        : (analysisDue(habit) ? [analysisDue(habit)] : []);
+      const due = dueItems.length > 0;
       const button = document.createElement('button');
       button.type = 'button';
       button.className = `habit-option${habit.id === state.activeId ? ' selected' : ''}`;
@@ -198,8 +213,8 @@
         <span class="habit-option-top">
           <strong class="habit-option-name"></strong>
           <span class="habit-option-dots">
-            <i class="habit-option-dot day" title="روزشمار فعال" ${dayActive ? '' : 'hidden'}></i>
-            <i class="habit-option-dot analysis" title="وقت تحلیل رسیده" ${due ? '' : 'hidden'}></i>
+            <i class="habit-option-dot day" title="منتظر ثبت" aria-label="منتظر ثبت" ${todayPending ? '' : 'hidden'}></i>
+            <i class="habit-option-dot analysis" title="وقت تحلیل رسیده" aria-label="وقت تحلیل رسیده" ${due ? '' : 'hidden'}></i>
           </span>
         </span>
         <span class="habit-option-bottom"></span>`;
@@ -222,16 +237,15 @@
   function updateAnalysisReminderCopy() {
     const card = $('analysisReminder');
     if (!card || card.hidden) return;
-    const title = $('analysisReminderTitle');
-    const copy = $('analysisReminderText');
-    const chilla = Math.max(0, Number(card.dataset.chilla || 0)) + 1;
-    const period = card.dataset.period || '0';
-    if (title) title.textContent = 'وقت تحلیل رسیده';
-    if (copy) {
+    card.querySelectorAll('.analysis-reminder-item').forEach(item => {
+      const copy = item.querySelector('.due-copy p');
+      const chilla = Math.max(0, Number(item.dataset.chilla || 0)) + 1;
+      const period = item.dataset.period || '0';
+      if (!copy) return;
       copy.textContent = period === 'full'
         ? `تحلیل جامع چله ${toFa(chilla)} رو انجام بده و ثبت کن.`
         : `تحلیل ۱۰ روزه ${ORDINALS[Math.max(0, Math.min(3, Number(period)))]} چله ${toFa(chilla)} رو انجام بده و ثبت کن.`;
-    }
+    });
   }
 
   function hideFixedHorizonLabels() {
@@ -690,7 +704,16 @@
     renderAll();
     refreshHabitReminders(true);
     if (reminderTimer) clearInterval(reminderTimer);
-    reminderTimer = setInterval(checkWebHabitReminders, 15000);
+    lastUiWorkDay = typeof currentDayKey === 'function' ? currentDayKey() : '';
+    reminderTimer = setInterval(() => {
+      checkWebHabitReminders();
+      const workDay = typeof currentDayKey === 'function' ? currentDayKey() : '';
+      if (workDay && workDay !== lastUiWorkDay) {
+        lastUiWorkDay = workDay;
+        if (typeof renderAll === 'function') renderAll();
+        else updateDynamicUi();
+      }
+    }, 15000);
   }
 
   wrapGlobalFunctions();
