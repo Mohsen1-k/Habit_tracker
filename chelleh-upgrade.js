@@ -336,7 +336,9 @@
         </div>`;
       const toolbar = byId('homeQuickbar');
       (toolbar || home).insertAdjacentElement('afterend', prompt);
-      byId('homeCheckinOpen').addEventListener('click', () => {
+      byId('homeCheckinOpen').addEventListener('click', event => {
+        event.preventDefault();
+        event.stopPropagation();
         const habit = activeHabit();
         const index = currentIndex(habit);
         if (habit && index !== null && index >= 0 && index < habit.cells.length) {
@@ -688,13 +690,18 @@
     const reminder = byId('analysisReminder');
     reminder.hidden = dueItems.length === 0;
     reminder.classList.add('analysis-reminders');
-    reminder.innerHTML = dueItems.map(item => {
+    const orderedDueItems = [
+      ...dueItems.filter(item => !item.full),
+      ...dueItems.filter(item => item.full)
+    ];
+    reminder.innerHTML = orderedDueItems.map(item => {
       const description = item.full
         ? `تحلیل جامع چله ${toFa(item.chilla + 1)} رو انجام بده و ثبت کن.`
         : `تحلیل ۱۰ روزه ${['اول', 'دوم', 'سوم', 'چهارم'][item.period]} چله ${toFa(item.chilla + 1)} رو انجام بده و ثبت کن.`;
       const title = item.full ? 'تحلیل جامع ۴۰ روزه' : 'تحلیل ۱۰ روزه';
+      const cardClass = item.full ? 'analysis-reminder-full' : 'analysis-reminder-ten';
       return `
-        <div class="analysis-reminder-item" data-chilla="${item.chilla}" data-period="${item.period}">
+        <section class="analysis-reminder-item ${cardClass}" data-chilla="${item.chilla}" data-period="${item.period}">
           <div class="due-icon">✦</div>
           <div class="due-copy">
             <b>وقت تحلیل رسیده · ${title}</b>
@@ -704,7 +711,7 @@
             data-action="open-analysis"
             data-chilla="${item.chilla}"
             data-period="${item.period}">شروع تحلیل</button>
-        </div>`;
+        </section>`;
     }).join('');
   }
 
@@ -1224,6 +1231,13 @@
       .timer-controls{display:flex;flex-direction:column;align-items:center}
       .timer-range{width:100%}
       .analysis-free-note{margin-top:13px}
+      #analysisReminder.due-card.analysis-reminders{display:flex;flex-direction:column;gap:10px;animation:none}
+      #analysisReminder .analysis-reminder-item{display:flex;align-items:center;gap:13px;width:100%;box-sizing:border-box;padding:13px 14px;border:1px solid #e6e9e7;border-radius:14px;background:#fff}
+      #analysisReminder .analysis-reminder-item+.analysis-reminder-item{margin:0;padding-top:13px;border-top:1px solid #e6e9e7}
+      #analysisReminder .analysis-reminder-ten{order:1}
+      #analysisReminder .analysis-reminder-full{order:2}
+      #analysisReminder .analysis-reminder-item .due-copy{flex:1;min-width:0}
+      #analysisReminder .analysis-reminder-item .due-copy p{margin:4px 0 0}
       .analysis-chilla-score-field{margin:12px 0 16px;padding:12px;border:1px solid #dcece6;border-radius:13px;background:#f8fcfa}
       .analysis-chilla-score-field[hidden],.chilla-score-summary[hidden]{display:none!important}
       .analysis-chilla-score-field input{max-width:180px}
@@ -1430,10 +1444,30 @@
 
   function bindFailureButton() {
     const button = byId('recordFailureButton');
-    if (!button) return;
+    if (!button || button.dataset.chellehBound) return;
+    button.dataset.chellehBound = '1';
     button.addEventListener('click', event => {
+      event.preventDefault();
       event.stopImmediatePropagation();
       registerFailure();
+    }, true);
+  }
+
+  function bindModalStatusButtons() {
+    const modal = byId('statusModal');
+    if (!modal || modal.dataset.chellehBound) return;
+    modal.dataset.chellehBound = '1';
+    modal.addEventListener('click', event => {
+      const button = event.target.closest('button[data-modal-status]');
+      if (!button) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      const habit = activeHabit();
+      const index = modalDayIndex;
+      if (habit && index !== null) {
+        recordStatusNew(habit, index, Number(button.dataset.modalStatus));
+      }
+      closeStatusModal();
     }, true);
   }
 
@@ -1447,6 +1481,7 @@
     interceptDefinitionInputs();
     bindAnalysisInputs();
     bindFailureButton();
+    bindModalStatusButtons();
     openAnalysisFromReminder();
 
     document.querySelectorAll('.nav-item[data-view="habits"]').forEach(node => node.remove());
