@@ -1,13 +1,13 @@
 'use strict';
 
-const CACHE_NAME = 'chelleh-v2.1.4';
+const CACHE_NAME = 'chelleh-v2.2.0';
 const APP_SHELL = [
   './',
   './index.html',
-  './app.js',
-  './chelleh-upgrade.js',
-  './chelleh-ui-v2.js',
-  './style.css',
+  './app.js?v=2.2.0',
+  './chelleh-upgrade.js?v=2.2.0',
+  './chelleh-ui-v2.js?v=2.2.0',
+  './style.css?v=2.2.0',
   './manifest.webmanifest',
   './icon-192.png',
   './icon-512.png'

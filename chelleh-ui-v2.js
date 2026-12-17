@@ -123,9 +123,9 @@
       }
       .habit-chooser-empty{font-size:12px;color:var(--muted);padding:10px 2px}
       .habit-settings summary{display:flex!important;flex-direction:row!important;align-items:center!important;justify-content:flex-start!important;gap:9px!important;direction:rtl!important}
-      .habit-settings summary::before{content:'⌄';order:-1;display:inline-grid;place-items:center;flex:0 0 25px;width:25px;height:25px;border-radius:8px;background:#e7f5f1;color:var(--teal-dark);font-size:20px;font-weight:900;line-height:1;transition:transform .18s ease}
-      .habit-settings summary::after{content:none!important;display:none!important}
-      .habit-settings[open] summary::before{transform:rotate(180deg)}
+      .habit-settings summary::before{content:none!important;display:none!important}
+      .habit-settings summary::after{content:''!important;display:block!important;width:9px;height:9px;border-right:2px solid currentColor;border-bottom:2px solid currentColor;border-radius:0;background:transparent;transform:rotate(45deg);margin-inline-start:auto;flex-shrink:0;transition:transform .2s}
+      .habit-settings[open] summary::after{transform:rotate(225deg)}
       .habit-reminder-settings{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:9px 14px;align-items:center;padding:14px;margin-top:14px;border:1px solid #e3eee9;border-radius:15px;background:#f8fcfa}
       .habit-reminder-copy{display:grid;gap:3px}
       .habit-reminder-copy strong{font-size:12px;color:var(--ink)}
@@ -220,7 +220,7 @@
         <span class="habit-option-bottom"></span>`;
       button.querySelector('.habit-option-name').textContent = habit.name;
       const bottom = button.querySelector('.habit-option-bottom');
-      if (dayActive) bottom.textContent = `روز ${toFa(index + 1)}`;
+      if (dayActive) bottom.textContent = `روز ${toFa(index + 1)} · ${todayPending ? 'منتظر ثبت' : 'ثبت شد'}`;
       else if (index !== null && index < 0) bottom.textContent = `شروع ${jalaliFormat(habit.startDate)}`;
       else if (due) bottom.textContent = 'تحلیل در انتظار ثبت';
       else bottom.textContent = 'در انتظار ادامه';
@@ -233,6 +233,8 @@
       list.append(button);
     });
   }
+
+  window.chellehRefreshHabitChooser = renderHabitChooser;
 
   function updateAnalysisReminderCopy() {
     const card = $('analysisReminder');
@@ -648,6 +650,7 @@
             if (!incoming || !Array.isArray(incoming.habits)) throw new Error('Invalid backup');
             if (!confirm('اطلاعات فعلی این دستگاه با اطلاعات فایل پشتیبان جایگزین شود؟ پیشنهاد می‌کنیم ابتدا از وضعیت فعلی هم پشتیبان بگیری.')) return;
             state = normalizeState(incoming);
+            window.chellehLoadFailed = false;
             reminderPrefs = parsed.habitReminders && typeof parsed.habitReminders === 'object' ? parsed.habitReminders : {};
             persistObject(REMINDER_STORE_KEY, reminderPrefs);
             saveState();
@@ -678,10 +681,13 @@
       LEGACY_KEYS.forEach(key => localStorage.removeItem(key));
       localStorage.removeItem(REMINDER_STORE_KEY);
       localStorage.removeItem(REMINDER_FIRED_KEY);
+      const nativeIds = JSON.parse(localStorage.getItem(NATIVE_IDS_KEY) || '[]');
+      if (notificationPlugin() && nativeIds.length) notificationPlugin().cancel({notifications:nativeIds.map(id=>({id}))});
       localStorage.removeItem(NATIVE_IDS_KEY);
       localStorage.removeItem(NATIVE_SIGNATURE_KEY);
       reminderPrefs = {};
       webFired = {};
+      window.chellehLoadFailed = false;
       state = defaultState();
       selectedChilla = 0;
       saveState();
@@ -698,6 +704,7 @@
     jalaliDateControl();
     setupHabitReminderControls();
     bindClearAll();
+
     uiReady = true;
     wrapGlobalFunctions();
     updateDynamicUi();
@@ -712,6 +719,7 @@
         lastUiWorkDay = workDay;
         if (typeof renderAll === 'function') renderAll();
         else updateDynamicUi();
+        refreshReminders();
       }
     }, 15000);
   }

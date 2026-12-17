@@ -108,18 +108,20 @@ function normalizeHabit(input) {
     startDate = m ? jalaliToISO(m[1], m[2], m[3]) : null;
   }
   if (!startDate && h.start && h.start.jy && h.start.jm && h.start.jd) startDate = jalaliToISO(h.start.jy, h.start.jm, h.start.jd);
-  let cells = Array.isArray(h.cells) ? h.cells.slice(0, TOTAL_DAYS) : [];
+  const count = Math.max(10, Math.ceil((h.cells?.length || 0)/40), Number(h.chillaCount)||0, h.texts?.length||0, h.scores?.length||0, h.analyses?.length||0);
+  const total = count * 40;
+  let cells = Array.isArray(h.cells) ? h.cells.slice() : [];
   cells = cells.map(cell => {
     const value = typeof cell === 'object' && cell ? Number(cell.s) : Number(cell);
     return Number.isFinite(value) && value >= 0 && value <= 3 ? value : 0;
   });
-  while (cells.length < TOTAL_DAYS) cells.push(0);
-  const texts = Array.from({ length: 10 }, (_, index) => {
+  while (cells.length < total) cells.push(0);
+  const texts = Array.from({ length: count }, (_, index) => {
     const source = Array.isArray(h.texts) ? h.texts[index] || {} : {};
     return { small: String(source.small || ''), special: String(source.special || ''), urgent: String(source.urgent || '') };
   });
-  const scores = Array.from({ length: 10 }, (_, index) => String(Array.isArray(h.scores) ? h.scores[index] ?? '' : ''));
-  const analyses = Array.from({ length: 10 }, (_, index) => {
+  const scores = Array.from({ length: count }, (_, index) => String(Array.isArray(h.scores) ? h.scores[index] ?? '' : ''));
+  const analyses = Array.from({ length: count }, (_, index) => {
     const source = Array.isArray(h.analyses) ? h.analyses[index] || {} : {};
     const base = emptyAnalysis();
     base.periods = Array.from({ length: 4 }, (_, p) => ({ ...base.periods[p], ...(source.periods?.[p] || {}) }));
@@ -131,14 +133,14 @@ function normalizeHabit(input) {
   const attempts = Array.isArray(h.attempts) ? h.attempts.map(attempt => ({
     id: attempt.id || makeId(), name: String(attempt.name || h.name || 'عادت'), startDate: attempt.startDate || null,
     failureDate: attempt.failureDate || null, failureIndex: Number.isInteger(attempt.failureIndex) ? attempt.failureIndex : 0,
-    daysElapsed: Number(attempt.daysElapsed || 0), cells: Array.isArray(attempt.cells) ? attempt.cells.slice(0, TOTAL_DAYS) : [],
+    daysElapsed: Number(attempt.daysElapsed || 0), cells: Array.isArray(attempt.cells) ? attempt.cells.slice() : [],
     texts: Array.isArray(attempt.texts) ? clone(attempt.texts) : clone(texts), scores: Array.isArray(attempt.scores) ? clone(attempt.scores) : clone(scores),
     analyses: Array.isArray(attempt.analyses) ? clone(attempt.analyses) : clone(analyses), archivedAt: attempt.archivedAt || null
   })) : [];
   return {
     id: String(h.id || makeId()), name: String(h.name || 'عادت بدون نام'), startDate, finalGoal: String(h.finalGoal || ''), cells,
-    texts, scores, analyses, attempts, checkIns,
-    undoHistory: Array.isArray(h.undoHistory) ? h.undoHistory : (Array.isArray(h.history) ? h.history.map(item => ({ index: Number(item.index ?? item.i), previous: Number(item.previous ?? item.prev ?? 0) })).filter(item => Number.isInteger(item.index) && item.index >= 0 && item.index < TOTAL_DAYS) : []),
+    texts, scores, analyses, attempts, checkIns, chillaCount: count, checkInMeta: h.checkInMeta || {},
+    undoHistory: Array.isArray(h.undoHistory) ? h.undoHistory : (Array.isArray(h.history) ? h.history.map(item => ({ index: Number(item.index ?? item.i), previous: Number(item.previous ?? item.prev ?? 0) })).filter(item => Number.isInteger(item.index) && item.index >= 0 && item.index < total) : []),
     createdAt: h.createdAt || new Date().toISOString()
   };
 }
@@ -165,8 +167,9 @@ function loadState() {
       for (const key of LEGACY_KEYS) { const candidate = localStorage.getItem(key); if (candidate) { raw = candidate; break; } }
     }
     state = normalizeState(raw ? JSON.parse(raw) : null);
-    if (raw) saveState();
+    // The upgraded schema is persisted only after migration.
   } catch (error) {
+    window.chellehLoadFailed = true;
     console.error('Could not load local data:', error);
     state = defaultState();
     showToast('خواندن اطلاعات ذخیره‌شده ممکن نشد؛ قبل از ادامه، فایل پشتیبان را بررسی کن.', 'error');
@@ -181,6 +184,7 @@ let deferredInstallPrompt = null;
 let nativeNotifications = null;
 
 function saveState() {
+  if (window.chellehLoadFailed) return false;
   try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); return true; }
   catch (error) { console.error('Could not save local data:', error); showToast('ذخیره اطلاعات انجام نشد؛ فضای ذخیره‌سازی مرورگر را بررسی کن.', 'error'); return false; }
 }
@@ -297,7 +301,7 @@ function renderHome() {
   const inProgress = index !== null && index >= 0 && index < TOTAL_DAYS;
   const day = inProgress ? index + 1 : (index !== null && index < 0 ? 1 : TOTAL_DAYS);
   $('dailyDayNumber').textContent = toFa(day);
-  $('dailyChillaNumber').textContent = inProgress ? `روز ${toFa((index % 40) + 1)} · چله ${toFa(Math.floor(index / 40) + 1)}` : (index !== null && index < 0 ? `شروع از ${jalaliFormat(h.startDate)}` : 'دوره فعلی پایان یافته');
+  $('dailyChillaNumber').textContent = inProgress ? `روز ${toFa((index % 40) + 1)} · چله ${toFa(Math.floor(index / 40) + 1)}` : (index !== null && index < 0 ? `شروع از ${jalaliFormat(habit.startDate)}` : 'دوره فعلی پایان یافته');
   const status = inProgress ? Number(habit.cells[index] || 0) : 0;
   const labels = { 0: 'ثبت نشده', 1: 'لقمه کوچک ثبت شد', 2: 'لقمه ویژه ثبت شد', 3: 'لقمه اضطراری ثبت شد' };
   $('dailyStatusBadge').textContent = labels[status] || (index < 0 ? 'تلاش جدید از فردا' : 'پایان دوره');
@@ -535,6 +539,7 @@ function updateSettingsFromUI() {
   saveState(); renderAll(); refreshReminders();
 }
 function downloadBlob(blob, filename) {
+  if (window.ChellehAndroid) { const reader = new FileReader(); reader.onload = () => window.ChellehAndroid.saveFile(filename, blob.type, String(reader.result).split(',')[1]); reader.readAsDataURL(blob); return; }
   const url = URL.createObjectURL(blob); const anchor = document.createElement('a'); anchor.href = url; anchor.download = filename; document.body.appendChild(anchor); anchor.click(); anchor.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 function exportBackup() {
@@ -567,6 +572,12 @@ function exportAnalysisCSV() {
   downloadBlob(new Blob([csv], { type: 'text/csv;charset=utf-8' }), `habit-analysis-${dateKey()}.csv`);
 }
 function notificationPlugin() {
+  if (window.ChellehAndroid) return {
+    checkPermissions: async () => ({display: window.ChellehAndroid.allowed() ? 'granted' : 'denied'}),
+    requestPermissions: async () => { window.ChellehAndroid.requestNotifications(); return {display: window.ChellehAndroid.allowed() ? 'granted' : 'denied'}; },
+    cancel: async data => { window.ChellehAndroid.cancel(JSON.stringify(data.notifications)); },
+    schedule: async data => { window.ChellehAndroid.schedule(JSON.stringify(data.notifications)); }
+  };
   if (nativeNotifications) return nativeNotifications;
   const cap = window.Capacitor;
   if (cap?.isNativePlatform?.() && typeof cap.registerPlugin === 'function') {
@@ -583,15 +594,15 @@ function dateAtTime(dayKey, time) {
   const date = dateFromKey(dayKey); if (!date) return null;
   const [hour, minute] = time.split(':').map(Number); date.setHours(hour, minute, 0, 0); return date;
 }
+function reminderDateAt(day, time) { return dateAtTime(Number(time.split(':')[0]) < state.settings.dayEndHour ? addDays(day,1) : day, time); }
 function reminderDaysToSchedule() {
   if (!state.habits.length) return [];
   const settings = state.settings; const today = currentDayKey(); const result = [];
   for (let offset = 0; offset < NOTIFICATION_HORIZON; offset++) {
     const logicalDay = addDays(today, offset);
-    if (state.habits.length && state.habits.every(h => h.checkIns[logicalDay])) continue;
-    const firstAt = dateAtTime(logicalDay, settings.reminderTime);
-    const secondCalendarDay = addDays(logicalDay, 1);
-    const secondAt = dateAtTime(secondCalendarDay, settings.secondReminderTime);
+    if (state.habits.length && state.habits.every(h => { const i = daysBetween(h.startDate, logicalDay); return i === null || i < 0 || i >= h.cells.length || Number(h.cells[i]) > 0 || h.checkIns[logicalDay] === 4; })) continue;
+    const firstAt = reminderDateAt(logicalDay, settings.reminderTime);
+    const secondAt = reminderDateAt(logicalDay, settings.secondReminderTime);
     if (firstAt && firstAt.getTime() > Date.now() + 5000) result.push({ logicalDay, type: 'first', at: firstAt });
     if (settings.secondReminderEnabled && secondAt && secondAt.getTime() > Date.now() + 5000) result.push({ logicalDay, type: 'second', at: secondAt });
   }
@@ -618,7 +629,7 @@ async function refreshNativeReminders(requestPermission = false) {
       extra: { logicalDay: item.logicalDay, type: item.type }
     }));
     if (notifications.length) await plugin.schedule({ notifications });
-    updateNotificationStatus('اعلان‌های اندروید زمان‌بندی شدند.');
+    updateNotificationStatus('اعلان‌های اندروید زمان‌بندی شدند؛ ممکن است مدیریت باتری گوشی زمان را کمی جابه‌جا کند.');
     return true;
   } catch (error) {
     console.error('Native reminder scheduling failed:', error);
@@ -647,10 +658,10 @@ async function requestNotificationPermission() {
 function webReminderKey(day, type) { return `${day}:${type}`; }
 function checkWebReminder() {
   if (!state.habits.length || notificationPlugin() || !('Notification' in window) || Notification.permission !== 'granted' || !state.settings.reminderEnabled) return;
-  const logicalDay = currentDayKey(); if (state.habits.length && state.habits.every(h => h.checkIns[logicalDay])) return;
+  const logicalDay = currentDayKey(); if (state.habits.length && state.habits.every(h => { const i = daysBetween(h.startDate, logicalDay); return i === null || i < 0 || i >= h.cells.length || Number(h.cells[i]) > 0 || h.checkIns[logicalDay] === 4; })) return;
   const now = Date.now();
-  const candidates = [{ type: 'first', at: dateAtTime(logicalDay, state.settings.reminderTime), title: 'وقت ثبت امشب 🌱', body: 'وضعیت امروزت را ثبت کن.' }];
-  if (state.settings.secondReminderEnabled) candidates.push({ type: 'second', at: dateAtTime(addDays(logicalDay, 1), state.settings.secondReminderTime), title: 'یادآوری دوم', body: 'اگر هنوز ثبت نکرده‌ای، وضعیت امروز را مشخص کن.' });
+  const candidates = [{ type: 'first', at: reminderDateAt(logicalDay, state.settings.reminderTime), title: 'وقت ثبت امشب 🌱', body: 'وضعیت امروزت را ثبت کن.' }];
+  if (state.settings.secondReminderEnabled) candidates.push({ type: 'second', at: reminderDateAt(logicalDay, state.settings.secondReminderTime), title: 'یادآوری دوم', body: 'اگر هنوز ثبت نکرده‌ای، وضعیت امروز را مشخص کن.' });
   candidates.forEach(item => {
     if (!item.at || now < item.at.getTime() || now > item.at.getTime() + 30 * 60 * 1000) return;
     const key = webReminderKey(logicalDay, item.type); if (state.remindersFired[key]) return;
@@ -691,7 +702,7 @@ function finishTimer() {
   state.timerSession = { ...session, running: false, remainingMs: 0, endsAt: null, completedAt: new Date().toISOString() };
   const context = session.context || currentTimerContext();
   const habit = context.habitId ? state.habits.find(item => item.id === context.habitId) : null;
-  const target = habit ? (context.period === 'full' ? habit.analyses[context.chilla].full : habit.analyses[context.chilla].periods[Number(context.period)]) : null;
+  const bucket = habit?.analyses?.[context.chilla]; const target = context.period === 'full' ? bucket?.full : bucket?.periods?.[Number(context.period)];
   if (target) target.timerSeconds = Number(target.timerSeconds || 0) + elapsed;
   saveState(); renderTimer(); celebrate('چهار دقیقه برای خودت!', 'جلسه تمرکز به پایان رسید.');
   try { const AudioContextClass = window.AudioContext || window.webkitAudioContext; if (AudioContextClass) { const context = new AudioContextClass(); const oscillator = context.createOscillator(); const gain = context.createGain(); oscillator.frequency.value = 660; oscillator.connect(gain); gain.connect(context.destination); gain.gain.setValueAtTime(.08, context.currentTime); oscillator.start(); oscillator.stop(context.currentTime + .22); } } catch (_) {}
@@ -723,8 +734,7 @@ function resetTimer() {
 }
 function startAppTimer() {
   if (timerInterval) clearInterval(timerInterval);
-  if (!state.timerSession) resetTimer();
-  else if (state.timerSession.running && timerRemainingMs() <= 0) finishTimer();
+  if (!state.timerSession) state.timerSession = {durationMs:state.settings.timerMinutes*60000,remainingMs:state.settings.timerMinutes*60000,running:false,endsAt:null};
   renderTimer(); timerInterval = setInterval(timerTick, 250);
 }
 function createNewHabit() {
@@ -783,7 +793,7 @@ function bindEvents() {
   $('closeStatusModal').addEventListener('click', closeStatusModal); $('statusModal').addEventListener('click', event => { if (event.target === $('statusModal')) closeStatusModal(); });
   $('saveAnalysisButton').addEventListener('click', () => saveAnalysis(true));
   ['analysisPerformance','analysisSuccess','analysisObstacles','analysisNextStep'].forEach(id => $(id).addEventListener('input', () => saveAnalysis(false)));
-  $('exportAnalysisButton').addEventListener('click', exportAnalysisCSV); $('printAnalysisButton').addEventListener('click', () => window.print());
+  $('exportAnalysisButton').addEventListener('click', exportAnalysisCSV); $('printAnalysisButton').addEventListener('click', () => window.ChellehAndroid ? window.ChellehAndroid.print() : window.print());
   $('timerMinutesInput').addEventListener('input', event => { const value = Number(event.target.value); $('timerMinutesLabel').textContent = `${toFa(value)} دقیقه`; state.settings.timerMinutes = value; saveState(); if (!state.timerSession?.running) resetTimer(); });
   $('settingsTimerInput').addEventListener('input', event => { state.settings.timerMinutes = Number(event.target.value); $('settingsTimerLabel').textContent = `${toFa(state.settings.timerMinutes)} دقیقه`; $('timerMinutesInput').value = event.target.value; $('timerMinutesLabel').textContent = `${toFa(state.settings.timerMinutes)} دقیقه`; if (!state.timerSession?.running) resetTimer(); saveState(); });
   $('timerStartButton').addEventListener('click', startOrPauseTimer); $('timerResetButton').addEventListener('click', resetTimer);
@@ -792,13 +802,13 @@ function bindEvents() {
   $('backupButton').addEventListener('click', exportBackup); $('restoreInput').addEventListener('change', event => { if (event.target.files[0]) restoreBackup(event.target.files[0]); event.target.value = ''; });
   $('clearAllButton').addEventListener('click', () => {
     if (!confirm('تمام عادت‌ها، تحلیل‌ها و تاریخچه این دستگاه حذف شوند؟ این کار قابل بازگشت نیست. قبل از ادامه فایل پشتیبان بگیر.')) return;
-    localStorage.removeItem(STORAGE_KEY); LEGACY_KEYS.forEach(key => localStorage.removeItem(key)); state = defaultState(); selectedChilla = 0; saveState(); renderAll(); setView('home'); showToast('اطلاعات این دستگاه پاک شد.'); refreshReminders();
+    localStorage.removeItem(STORAGE_KEY); LEGACY_KEYS.forEach(key => localStorage.removeItem(key)); window.chellehLoadFailed = false; state = defaultState(); selectedChilla = 0; saveState(); renderAll(); setView('home'); showToast('اطلاعات این دستگاه پاک شد.'); refreshReminders();
   });
   $('installButton').addEventListener('click', async () => { if (!deferredInstallPrompt) return; deferredInstallPrompt.prompt(); await deferredInstallPrompt.userChoice; deferredInstallPrompt = null; $('installButton').hidden = true; });
 }
 function renderAll() { renderHeader(); renderEmptyStates(); renderHome(); renderHabits(); renderAnalysis(); renderHistory(); renderSettings(); renderTimer(); }
 function setupPWA() {
-  if (window.Capacitor?.isNativePlatform?.()) return;
+  if (window.ChellehAndroid || window.Capacitor?.isNativePlatform?.()) return;
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
     window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(error => console.warn('Service worker registration failed:', error)));
   }

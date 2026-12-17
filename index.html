@@ -11,7 +11,7 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png">
   <link rel="apple-touch-icon" href="./icon-192.png">
-  <link rel="stylesheet" href="./style.css">
+  <link rel="stylesheet" href="./style.css?v=2.2.0">
   <title>چله</title>
 </head>
 <body>
@@ -107,16 +107,17 @@
         <div class="card settings-card"><div class="settings-section-title"><span class="settings-icon">◷</span><div><h2>ثبت روزانه و یادآوری</h2><p>پایان روز و زمان یادآوری‌ها</p></div></div><label class="field"><span>پایان روز (ساعت)</span><select id="dayEndSelect"><option value="0">۰۰:۰۰</option><option value="1">۰۱:۰۰</option><option value="2" selected>۰۲:۰۰ (پیش‌فرض)</option><option value="3">۰۳:۰۰</option><option value="4">۰۴:۰۰</option><option value="5">۰۵:۰۰</option><option value="6">۰۶:۰۰</option></select><small class="muted">مثلاً اگر ساعت ۱ بامداد ثبت کنی، هنوز برای روز قبل حساب می‌شود.</small></label><div class="setting-row"><div><b>یادآوری شبانه</b><small>یادآوری اصلی برای ثبت وضعیت روز</small></div><label class="switch"><input id="reminderEnabled" type="checkbox" checked><span></span></label></div><label class="field"><span>ساعت یادآوری اصلی</span><input id="reminderTime" type="time" value="23:30"></label><div class="setting-row"><div><b>یادآوری دوم</b><small>اگر ثبت نکرده باشی، یک یادآوری تکمیلی</small></div><label class="switch"><input id="secondReminderEnabled" type="checkbox"><span></span></label></div><label class="field" id="secondReminderTimeWrap" hidden><span>ساعت یادآوری دوم</span><input id="secondReminderTime" type="time" value="00:30"></label><div class="notification-box"><div><b id="notificationStatus">وضعیت اعلان‌ها بررسی نشده</b><p id="notificationHelp">برای اعلان‌های اندروید، اجازه اعلان را فعال کن. در وب، یادآوری فقط وقتی برنامه باز است قابل اتکاست.</p></div><button class="button soft" id="enableNotificationsButton" type="button">فعال‌سازی اعلان‌ها</button></div></div>
         <div class="card settings-card"><div class="settings-section-title"><span class="settings-icon">⏱</span><div><h2>زمان‌سنج تحلیل</h2><p>زمان پیش‌فرض هر جلسه تحلیل</p></div></div><label class="timer-range"><span>مدت پیش‌فرض: <b id="settingsTimerLabel">۴ دقیقه</b></span><input id="settingsTimerInput" type="range" min="1" max="60" step="1" value="4"></label></div>
         <div class="card settings-card"><div class="settings-section-title"><span class="settings-icon">▣</span><div><h2>اطلاعات و پشتیبان‌گیری</h2><p>داده‌ها روی همین مرورگر یا دستگاه ذخیره می‌شوند.</p></div></div><div class="backup-actions"><button class="button primary" id="backupButton" type="button">↓ دریافت فایل پشتیبان</button><label class="button soft file-button" for="restoreInput">↑ بازیابی فایل پشتیبان</label><input id="restoreInput" type="file" accept=".json,application/json" hidden></div><p class="privacy-note">اطلاعات به‌صورت پیش‌فرض به سرور یا GitHub ارسال نمی‌شود. مرورگرها و نصب اندروید فضای ذخیره‌سازی جدا دارند؛ برای انتقال داده از پشتیبان استفاده کن.</p></div>
-        <div class="card settings-card"><div class="settings-section-title"><span class="settings-icon">ⓘ</span><div><h2>درباره برنامه</h2><p>چله · نسخه ۲</p></div></div><p class="muted">نرم‌افزار ثبت، پیگیری و محاسبه روزانه عادت‌ها بر مبنای چله. نسخه وب و اندروید با ذخیره‌سازی محلی و امکان پشتیبان‌گیری.</p><button class="button danger-outline" id="clearAllButton" type="button">پاک کردن همه اطلاعات این دستگاه</button></div>
+        <div class="card settings-card"><div class="settings-section-title"><span class="settings-icon">ⓘ</span><div><h2>درباره برنامه</h2><p>چله · نسخه ۲.۲.۰</p></div></div><p class="muted">نرم‌افزار ثبت، پیگیری و محاسبه روزانه عادت‌ها بر مبنای چله. نسخه وب و اندروید با ذخیره‌سازی محلی و امکان پشتیبان‌گیری.</p><button class="button danger-outline" id="clearAllButton" type="button">پاک کردن همه اطلاعات این دستگاه</button></div>
       </section>
     </main>
-    <footer class="app-footer">ساخته‌شده برای قدم‌های کوچک و مداوم <span>✦</span></footer>
+
   </div>
 
   <div class="modal-backdrop" id="statusModal" hidden><section class="modal-card" role="dialog" aria-modal="true" aria-labelledby="statusModalTitle"><div class="modal-handle"></div><h2 id="statusModalTitle">وضعیت روز</h2><p id="statusModalDate" class="muted"></p><div class="modal-choices"><button class="daily-choice small" data-modal-status="1" type="button"><span>✓</span><b>لقمه کوچک</b></button><button class="daily-choice special" data-modal-status="2" type="button"><span>−</span><b>لقمه ویژه</b></button><button class="daily-choice urgent" data-modal-status="3" type="button"><span>!</span><b>لقمه اضطراری</b></button><button class="button soft" data-modal-status="0" type="button">پاک کردن ثبت</button></div><button class="text-button modal-close" id="closeStatusModal" type="button">بستن</button></section></div>
   <div class="toast-region" id="toastRegion" aria-live="polite" aria-atomic="true"></div>
   <div class="celebration" id="celebration" aria-hidden="true"><div class="celebration-card"><div class="celebration-spark">✦</div><h2 id="celebrationTitle">آفرین!</h2><p id="celebrationText">یک قدم دیگر ثبت شد.</p></div></div>
-  <script src="./app.js" defer></script>
-  <script src="./chelleh-upgrade.js" defer></script>
+  <script src="./app.js?v=2.2.0" defer></script>
+  <script src="./chelleh-upgrade.js?v=2.2.0" defer></script>
+  <script src="./chelleh-ui-v2.js?v=2.2.0" defer></script>
 </body>
 </html>
